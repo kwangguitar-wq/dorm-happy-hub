@@ -10,7 +10,7 @@ import {
 } from "recharts";
 import { PageHeader } from "@/components/AppShell";
 import {
-  baht, rentalsQuery, roomsQuery, roomStatusLabel, thDate,
+  baht, meQuery, rentalsQuery, roomsQuery, roomStatusLabel, thDate,
 } from "@/lib/dorm";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
@@ -51,6 +51,7 @@ const repairStatus: Record<string, string> = {
 };
 
 function Dashboard() {
+  const { data: me } = useQuery(meQuery);
   const { data: rooms = [], isLoading: roomsLoading } = useQuery(roomsQuery);
   const { data: rentals = [] } = useQuery(rentalsQuery());
   const { data: bills = [] } = useQuery({
@@ -115,6 +116,41 @@ function Dashboard() {
 
   const recentDaily = dailyTenants.slice(0, 5);
   const recentMonthly = monthlyTenants.slice(0, 5);
+
+  if (me?.role === "tenant") {
+    const myRental = active.find((r) => r.tenant_user_id === me.id);
+    const roomStatus = myRental?.rooms?.status ?? (myRental ? "occupied" : null);
+    const statusText = roomStatus ? roomStatusLabel[roomStatus] ?? roomStatus : "ยังไม่มีห้องที่ผูกกับบัญชี";
+    const statusStyle = roomStatus === "occupied" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : roomStatus === "maintenance" ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-slate-100 text-slate-600 border-slate-200";
+    return (
+      <div className="space-y-5">
+        <PageHeader title="สถานะห้องของฉัน" sub="แสดงเฉพาะข้อมูลห้องพักที่ผูกกับบัญชีของคุณ" />
+        {myRental ? (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm text-slate-500">ห้องพักของคุณ</p>
+                <h3 className="mt-1 font-display text-4xl font-bold text-[#173456]">{myRental.rooms?.room_number ?? "—"}</h3>
+                <p className="mt-2 text-sm text-slate-600">{myRental.tenant_name}</p>
+              </div>
+              <span className={cn("rounded-full border px-3 py-1.5 text-sm font-semibold", statusStyle)}>{statusText}</span>
+            </div>
+            <div className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+              <div><p className="text-xs text-slate-500">ประเภทการเช่า</p><p className="mt-1 font-medium text-slate-800">{myRental.rental_type === "monthly" ? "รายเดือน" : "รายวัน"}</p></div>
+              <div><p className="text-xs text-slate-500">วันที่เข้าพัก</p><p className="mt-1 font-medium text-slate-800">{thDate(myRental.check_in)}</p></div>
+              <div><p className="text-xs text-slate-500">ค่าเช่า</p><p className="mt-1 font-medium text-slate-800">{baht(myRental.rate)}{myRental.rental_type === "monthly" ? " / เดือน" : " / คืน"}</p></div>
+              <div><p className="text-xs text-slate-500">สิ้นสุดสัญญา</p><p className="mt-1 font-medium text-slate-800">{thDate(myRental.check_out)}</p></div>
+            </div>
+            <div className="mt-5">
+              <Link to="/my" className="inline-flex items-center rounded-lg bg-[#12345b] px-4 py-2 text-sm font-medium text-white hover:bg-[#0b2748]">ดูบิลและบริการของฉัน</Link>
+            </div>
+          </section>
+        ) : (
+          <div className="rounded-xl border border-dashed bg-white p-10 text-center text-sm text-slate-500">ยังไม่มีข้อมูลห้องพักที่ผูกกับบัญชีนี้ กรุณาติดต่อเจ้าหน้าที่หอพัก</div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
