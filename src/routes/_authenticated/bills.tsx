@@ -229,8 +229,8 @@ ${b.other_fee ? row(`ค่าอื่นๆ${b.other_note ? ` (${b.other_note}
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => deleteBill(b)}
-                        title="ลบบิลที่ยังไม่ชำระ"
+                        onClick={() => setBillToDelete(b)}
+                        title="ลบบิล (เฉพาะเจ้าของ)"
                         className="text-destructive hover:text-destructive"
                       >
                         <Trash2 className="h-4 w-4" /> ลบ
