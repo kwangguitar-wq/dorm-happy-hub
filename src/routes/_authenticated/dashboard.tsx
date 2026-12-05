@@ -62,6 +62,16 @@ function Dashboard() {
       return data;
     },
   });
+  const { data: payments = [] } = useQuery({
+    queryKey: ["dashboard-payments"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("payments")
+        .select("id, bill_id, amount, status, paid_on, created_at")
+        .order("created_at", { ascending: false }).limit(1000);
+      if (error) throw error;
+      return data;
+    },
+  });
   const { data: repairs = [] } = useQuery({
     queryKey: ["dashboard-repairs"],
     queryFn: async () => {
@@ -83,6 +93,13 @@ function Dashboard() {
   const outstandingThisMonth = billsThisMonth.filter((b) => b.status !== "paid").reduce((sum, b) => sum + Number(b.total), 0);
   const dailyStartedToday = dailyTenants.filter((r) => r.check_in.slice(0, 10) === today).reduce((sum, r) => sum + Number(r.rate), 0);
   const pendingRepairs = repairs.filter((r) => r.status === "pending" || r.status === "in_progress").length;
+  const billIdsThisMonth = new Set(billsThisMonth.map((b) => b.id));
+  const paymentsThisMonth = payments.filter((p) => billIdsThisMonth.has(p.bill_id));
+  const pendingReviewAmount = paymentsThisMonth.filter((p) => p.status === "pending").reduce((sum, p) => sum + Number(p.amount), 0);
+  const collectedThisMonth = paidThisMonth;
+  const billedThisMonth = billsThisMonth.filter((b) => b.status !== "cancelled").reduce((sum, b) => sum + Number(b.total), 0);
+  const unpaidThisMonth = billsThisMonth.filter((b) => b.status === "unpaid" || b.status === "overdue").reduce((sum, b) => sum + Number(b.total), 0);
+
 
   const monthlyExpected = monthlyTenants.reduce((sum, r) => sum + Number(r.rate), 0);
   const stats = [
@@ -155,6 +172,38 @@ function Dashboard() {
   return (
     <div className="space-y-5">
       <PageHeader title="แดชบอร์ด" sub={`ภาพรวมการดำเนินงาน · ${thDate(new Date().toISOString())}`} />
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[#173456]">ภาพรวมการเงินเดือนนี้</h2>
+            <p className="text-xs text-slate-500">สรุปจากบิลของเดือนปัจจุบัน · ไม่รวมบิลที่ยกเลิก</p>
+          </div>
+          <Link to="/reports" className="text-xs font-medium text-blue-700 hover:underline">ดูรายงานการเงิน</Link>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-xs font-medium text-slate-500">ยอดเรียกเก็บ</p>
+            <p className="mt-2 text-2xl font-bold text-slate-800">{baht(billedThisMonth)}</p>
+            <p className="mt-1 text-[11px] text-slate-400">{billsThisMonth.filter((b) => b.status !== "cancelled").length} บิล</p>
+          </div>
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-sm">
+            <p className="text-xs font-medium text-emerald-700">รับชำระแล้ว</p>
+            <p className="mt-2 text-2xl font-bold text-emerald-800">{baht(collectedThisMonth)}</p>
+            <p className="mt-1 text-[11px] text-emerald-700/70">บิลที่เจ้าของยืนยันว่าชำระแล้ว</p>
+          </div>
+          <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 shadow-sm">
+            <p className="text-xs font-medium text-blue-700">รอตรวจสอบการชำระ</p>
+            <p className="mt-2 text-2xl font-bold text-blue-800">{baht(pendingReviewAmount)}</p>
+            <p className="mt-1 text-[11px] text-blue-700/70">{paymentsThisMonth.filter((p) => p.status === "pending").length} รายการแจ้งชำระ</p>
+          </div>
+          <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-sm">
+            <p className="text-xs font-medium text-amber-700">ยอดค้างชำระ</p>
+            <p className="mt-2 text-2xl font-bold text-amber-800">{baht(unpaidThisMonth)}</p>
+            <p className="mt-1 text-[11px] text-amber-700/70">เฉพาะบิลรอชำระหรือเกินกำหนด</p>
+          </div>
+        </div>
+      </section>
+
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
         {stats.map((stat) => (
           <Link key={stat.label} to={stat.href} className={cn(
