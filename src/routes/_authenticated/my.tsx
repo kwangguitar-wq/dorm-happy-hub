@@ -45,7 +45,7 @@ function MyRoom() {
     queryFn: async () => {
       const { data, error } = await supabase.from("bills")
         .select("*, rooms(room_number), rentals(tenant_name, phone, email), payments(id, status, created_at, amount, paid_on, note, slip_path)")
-        .order("bill_month", { ascending: false });
+        .is("deleted_at", null).order("bill_month", { ascending: false });
       if (error) throw error;
       return data;
     },
