@@ -72,6 +72,14 @@ function MyRoom() {
     finally { setLineBusy(false); }
   }
 
+  async function cancelPayment(payment: any) {
+    if (!confirm("ยืนยันยกเลิกรายการแจ้งชำระที่ส่งผิด?")) return;
+    const { error } = await supabase.from("payments").update({ status: "cancelled" }).eq("id", payment.id).eq("status", "pending");
+    if (error) { toast.error(error.message); return; }
+    toast.success("ยกเลิกรายการแจ้งชำระแล้ว");
+    qc.invalidateQueries({ queryKey: ["my-bills"] });
+  }
+
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!bill) return;
@@ -158,7 +166,7 @@ function MyRoom() {
                   : last ? <Badge variant={payStatus[last.status]?.v}>{payStatus[last.status]?.label}</Badge>
                   : <Badge variant="secondary">ค้างชำระ</Badge>}
                 <Button size="sm" variant="outline" onClick={() => printInvoice(b, invoiceSettings ?? undefined)}>ใบแจ้งหนี้</Button>
-                {last?.status === "pending" && <Button size="sm" variant="outline" onClick={() => { setEditingPayment(last); setBill(b); }}>แก้ไขแจ้งชำระ</Button>}{canPay && <Button size="sm" onClick={() => { setEditingPayment(null); setBill(b); }}>แจ้งชำระ</Button>}
+                {last?.status === "pending" && <><Button size="sm" variant="outline" onClick={() => { setEditingPayment(last); setBill(b); }}>แก้ไขแจ้งชำระ</Button><Button size="sm" variant="ghost" onClick={() => cancelPayment(last)}>ยกเลิก</Button></>}{canPay && <Button size="sm" onClick={() => { setEditingPayment(null); setBill(b); }}>แจ้งชำระ</Button>}
               </div>
             </div>
           );
