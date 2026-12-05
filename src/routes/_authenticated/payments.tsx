@@ -28,6 +28,7 @@ export const payStatus: Record<string, { label: string; v: "default" | "secondar
   pending: { label: "รอตรวจสอบ", v: "secondary" },
   approved: { label: "ยืนยันแล้ว", v: "default" },
   rejected: { label: "ไม่ผ่าน", v: "destructive" },
+  cancelled: { label: "ยกเลิกโดยผู้เช่า", v: "secondary" },
 };
 
 type AiRead = {
