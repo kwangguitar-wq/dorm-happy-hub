@@ -22,7 +22,10 @@ const staffNav = [
   { to: "/reports", label: "รายงาน", icon: BarChart3 },
   { to: "/users", label: "จัดการผู้ใช้", icon: UserCog },
 ] as const;
-const tenantNav = [{ to: "/my", label: "ห้องของฉัน", icon: Home }] as const;
+const tenantNav = [
+  { to: "/dashboard", label: "สถานะห้องของฉัน", icon: LayoutDashboard },
+  { to: "/my", label: "บิลและบริการของฉัน", icon: Home },
+] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { data: me } = useQuery(meQuery);
