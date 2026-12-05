@@ -135,12 +135,23 @@ function BillsPage() {
     if (!billToDelete || deletingBill) return;
     setDeletingBill(true);
     const { error } = await supabase.rpc("soft_delete_bill", { _bill_id: billToDelete.id });
-    setDeletingBill(false);
     if (error) {
+      setDeletingBill(false);
       toast.error(`ลบบิลไม่สำเร็จ: ${error.message}`);
       return;
     }
-    toast.success("ลบบิลเรียบร้อยแล้ว โดยเก็บประวัติการชำระเงินไว้");
+    const { data: payments, error: paymentReadError } = await supabase.from("payments").select("slip_path").eq("bill_id", billToDelete.id);
+    if (paymentReadError) {
+      toast.warning("ลบบิลและประวัติแล้ว แต่ตรวจสอบไฟล์สลิปไม่สำเร็จ กรุณาตรวจ Storage");
+    } else {
+      const slipPaths = (payments ?? []).map((p) => p.slip_path).filter((p): p is string => Boolean(p));
+      if (slipPaths.length) {
+        const { error: storageError } = await supabase.storage.from("slips").remove(slipPaths);
+        if (storageError) toast.warning(`ลบบิลและประวัติแล้ว แต่ลบไฟล์สลิปไม่สำเร็จ: ${storageError.message}`);
+        else toast.success("ลบบิล ประวัติการชำระเงิน และไฟล์สลิปแล้ว");
+      } else toast.success("ลบบิลและประวัติการชำระเงินแล้ว");
+    }
+    setDeletingBill(false);
     setBillToDelete(null);
     qc.invalidateQueries({ queryKey: ["bills"] });
   }
@@ -282,10 +293,10 @@ ${b.other_fee ? row(`ค่าอื่นๆ${b.other_note ? ` (${b.other_note}
                 <p><span className="text-muted-foreground">ยอดบิล:</span> <strong>{baht(billToDelete.total)}</strong></p>
                 <p><span className="text-muted-foreground">สถานะ:</span> <strong>{billToDelete.status === "paid" ? "ชำระแล้ว" : billToDelete.status === "cancelled" ? "ยกเลิก" : "ค้างชำระ"}</strong></p>
               </div>
-              <p className="text-muted-foreground">ระบบจะซ่อนบิลออกจากการใช้งาน แต่เก็บประวัติการชำระเงินไว้ ไม่ลบรายการชำระเงินตามไปด้วย</p>
+              <p className="text-muted-foreground">ระบบจะลบบิล ประวัติการชำระเงิน และไฟล์สลิปที่เกี่ยวข้องอย่างถาวร ไม่สามารถกู้คืนได้</p>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" disabled={deletingBill} onClick={() => setBillToDelete(null)}>ยกเลิก</Button>
-                <Button type="button" variant="destructive" disabled={deletingBill} onClick={deleteBill}>{deletingBill ? "กำลังลบ..." : "ยืนยันลบบิล"}</Button>
+                <Button type="button" variant="destructive" disabled={deletingBill} onClick={deleteBill}>{deletingBill ? "กำลังลบ..." : "ยืนยันลบถาวร"}</Button>
               </div>
             </div>
           )}
