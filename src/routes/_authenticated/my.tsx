@@ -44,7 +44,7 @@ function MyRoom() {
     queryKey: ["my-bills"],
     queryFn: async () => {
       const { data, error } = await supabase.from("bills")
-        .select("*, rooms(room_number), rentals(tenant_name, phone, email), payments(id, status, created_at)")
+        .select("*, rooms(room_number), rentals(tenant_name, phone, email), payments(id, status, created_at, amount, paid_on, note, slip_path)")
         .order("bill_month", { ascending: false });
       if (error) throw error;
       return data;
@@ -52,6 +52,7 @@ function MyRoom() {
   });
   const [bill, setBill] = useState<(typeof bills)[number] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editingPayment, setEditingPayment] = useState<any>(null);
   const [lineCode, setLineCode] = useState<string | null>(null);
   const [lineBusy, setLineBusy] = useState(false);
 
@@ -85,14 +86,16 @@ function MyRoom() {
       const { error } = await supabase.storage.from("slips").upload(slip_path, file);
       if (error) { toast.error(error.message); setBusy(false); return; }
     }
-    const { error } = await supabase.from("payments").insert({
-      bill_id: bill.id, tenant_user_id: uid, amount: Number(f.get("amount")),
-      paid_on: String(f.get("paid_on")), note: String(f.get("note") || "") || null, slip_path,
-    });
+    const payload = { amount: Number(f.get("amount")), paid_on: String(f.get("paid_on")), note: String(f.get("note") || "") || null, ...(slip_path ? { slip_path } : {}) };
+    const result = editingPayment
+      ? await supabase.from("payments").update(payload).eq("id", editingPayment.id).eq("status", "pending")
+      : await supabase.from("payments").insert({ ...payload, bill_id: bill.id, tenant_user_id: uid, slip_path });
     setBusy(false);
-    if (error) { toast.error(error.message); return; }
-    const notice = await notifyLine("payment_submitted", "มีผู้เช่าแจ้งชำระเงิน", `ห้อง ${bill.rooms?.room_number ?? "ไม่ระบุ"} · ยอด ${baht(Number(f.get("amount")))} · วันที่โอน ${String(f.get("paid_on"))}`);
-    toast.success("ส่งแจ้งชำระแล้ว รอเจ้าหน้าที่ตรวจสอบ");
+    if (result.error) { toast.error(result.error.message); return; }
+    if (editingPayment && slip_path && editingPayment.slip_path) await supabase.storage.from("slips").remove([editingPayment.slip_path]);
+    const notice = await notifyLine("payment_submitted", editingPayment ? "ผู้เช่าแก้ไขหลักฐานการชำระเงิน" : "มีผู้เช่าแจ้งชำระเงิน", `ห้อง ${bill.rooms?.room_number ?? "ไม่ระบุ"} · ยอด ${baht(Number(f.get("amount")))} · วันที่โอน ${String(f.get("paid_on"))}`);
+    toast.success(editingPayment ? "แก้ไขรายการแจ้งชำระแล้ว" : "ส่งแจ้งชำระแล้ว รอเจ้าหน้าที่ตรวจสอบ");
+    setEditingPayment(null);
     if (!notice.ok) toast.warning(`บันทึกแจ้งชำระแล้ว แต่ส่ง LINE ไม่สำเร็จ: ${notice.message}`);
     setBill(null);
     qc.invalidateQueries({ queryKey: ["my-bills"] });
@@ -155,7 +158,7 @@ function MyRoom() {
                   : last ? <Badge variant={payStatus[last.status]?.v}>{payStatus[last.status]?.label}</Badge>
                   : <Badge variant="secondary">ค้างชำระ</Badge>}
                 <Button size="sm" variant="outline" onClick={() => printInvoice(b, invoiceSettings ?? undefined)}>ใบแจ้งหนี้</Button>
-                {canPay && <Button size="sm" onClick={() => setBill(b)}>แจ้งชำระ</Button>}
+                {last?.status === "pending" && <Button size="sm" variant="outline" onClick={() => { setEditingPayment(last); setBill(b); }}>แก้ไขแจ้งชำระ</Button>}{canPay && <Button size="sm" onClick={() => { setEditingPayment(null); setBill(b); }}>แจ้งชำระ</Button>}
               </div>
             </div>
           );
@@ -165,9 +168,9 @@ function MyRoom() {
       <h3 className="mb-3 mt-8 text-lg font-semibold">แจ้งซ่อม</h3>
       <RepairsPanel staff={false} roomId={mine[0]?.room_id ?? null} />
 
-      <Dialog open={!!bill} onOpenChange={(o) => !o && setBill(null)}>
+      <Dialog open={!!bill} onOpenChange={(o) => { if (!o) { setBill(null); setEditingPayment(null); } }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>แจ้งชำระเงิน</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{editingPayment ? "แก้ไขรายการแจ้งชำระเงิน" : "แจ้งชำระเงิน"}</DialogTitle></DialogHeader>
           {bill && (
             <div className="space-y-0.5 rounded-lg bg-muted/50 p-3 text-sm">
               <p className="font-medium">ห้อง {bill.rooms?.room_number} · {new Date(bill.bill_month).toLocaleDateString("th-TH", { month: "long", year: "numeric" })}</p>
@@ -178,15 +181,15 @@ function MyRoom() {
               <p className="font-semibold">ยอดที่ต้องชำระ {baht(bill.total)}</p>
             </div>
           )}
-          <form key={bill?.id} onSubmit={submit} className="grid grid-cols-2 gap-3">
-            <Field label="จำนวนเงิน" name="amount" type="number" step="any" defaultValue={bill?.total ?? 0} required />
-            <Field label="วันที่โอน" name="paid_on" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required />
+          <form key={bill?.id + (editingPayment?.id ?? "new")} onSubmit={submit} className="grid grid-cols-2 gap-3">
+            <Field label="จำนวนเงิน" name="amount" type="number" step="any" defaultValue={editingPayment?.amount ?? bill?.total ?? 0} required />
+            <Field label="วันที่โอน" name="paid_on" type="date" defaultValue={editingPayment?.paid_on ?? new Date().toISOString().slice(0, 10)} required />
             <div className="col-span-2 space-y-1.5">
               <label className="text-sm font-medium">สลิปโอนเงิน</label>
-              <input name="slip" type="file" accept="image/*" className="block w-full text-sm" />
+              <input name="slip" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" className="block w-full text-sm" />{editingPayment?.slip_path && <p className="text-xs text-muted-foreground">มีหลักฐานเดิมแล้ว หากไม่เลือกไฟล์ใหม่ ระบบจะเก็บไฟล์เดิมไว้</p>}
             </div>
-            <div className="col-span-2"><Field label="หมายเหตุ" name="note" /></div>
-            <Button type="submit" className="col-span-2" disabled={busy}>{busy ? "กำลังส่ง..." : "ส่งแจ้งชำระ"}</Button>
+            <div className="col-span-2"><Field label="หมายเหตุ" name="note" defaultValue={editingPayment?.note ?? ""} /></div>
+            <Button type="submit" className="col-span-2" disabled={busy}>{busy ? "กำลังบันทึก..." : editingPayment ? "บันทึกการแก้ไข" : "ส่งแจ้งชำระ"}</Button>
           </form>
         </DialogContent>
       </Dialog>
