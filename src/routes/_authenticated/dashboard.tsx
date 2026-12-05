@@ -57,7 +57,7 @@ function Dashboard() {
   const { data: bills = [] } = useQuery({
     queryKey: ["dashboard-bills"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("bills").select("*").order("bill_month", { ascending: false }).limit(300);
+      const { data, error } = await supabase.from("bills").select("*").is("deleted_at", null).order("bill_month", { ascending: false }).limit(300);
       if (error) throw error;
       return data;
     },
@@ -90,7 +90,7 @@ function Dashboard() {
   const monthlyTenants = active.filter((r) => r.rental_type === "monthly");
   const billsThisMonth = bills.filter((b) => b.bill_month.slice(0, 7) === monthKey);
   const paidThisMonth = billsThisMonth.filter((b) => b.status === "paid").reduce((sum, b) => sum + Number(b.total), 0);
-  const outstandingThisMonth = billsThisMonth.filter((b) => b.status !== "paid").reduce((sum, b) => sum + Number(b.total), 0);
+  const outstandingThisMonth = billsThisMonth.filter((b) => b.status !== "paid" && b.status !== "cancelled").reduce((sum, b) => sum + Number(b.total), 0);
   const dailyStartedToday = dailyTenants.filter((r) => r.check_in.slice(0, 10) === today).reduce((sum, r) => sum + Number(r.rate), 0);
   const pendingRepairs = repairs.filter((r) => r.status === "pending" || r.status === "in_progress").length;
   const billIdsThisMonth = new Set(billsThisMonth.map((b) => b.id));
