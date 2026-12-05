@@ -38,7 +38,7 @@ function BillsPage() {
   const { data: bills = [] } = useQuery({
     queryKey: ["bills"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("bills").select("*, rooms(room_number), rentals(tenant_name, phone, email)").order("bill_month", { ascending: false });
+      const { data, error } = await supabase.from("bills").select("*, rooms(room_number), rentals(tenant_name, phone, email)").is("deleted_at", null).order("bill_month", { ascending: false });
       if (error) throw error;
       return data;
     },
@@ -47,6 +47,8 @@ function BillsPage() {
   const [rateOpen, setRateOpen] = useState(false);
   const [roomId, setRoomId] = useState("");
   const [qrFile, setQrFile] = useState<File | null>(null);
+  const [billToDelete, setBillToDelete] = useState<(typeof bills)[number] | null>(null);
+  const [deletingBill, setDeletingBill] = useState(false);
 
   const lastBill = bills.find((b) => b.room_id === roomId);
   const room = rooms.find((r) => r.id === roomId);
@@ -129,35 +131,17 @@ function BillsPage() {
     qc.invalidateQueries({ queryKey: ["settings"] });
   }
 
-  async function deleteBill(b: (typeof bills)[number]) {
-    if (b.status === "paid") {
-      toast.error("ไม่สามารถลบบิลที่ชำระเงินแล้วได้");
-      return;
-    }
-    const confirmed = window.confirm(
-      `ยืนยันลบบิลห้อง ${b.rooms?.room_number ?? ""} ประจำเดือน ${new Date(b.bill_month).toLocaleDateString("th-TH", { month: "long", year: "numeric" })} ใช่หรือไม่? การลบนี้ไม่สามารถย้อนกลับได้`
-    );
-    if (!confirmed) return;
-
-    const { count, error: paymentCheckError } = await supabase
-      .from("payments")
-      .select("id", { count: "exact", head: true })
-      .eq("bill_id", b.id);
-    if (paymentCheckError) {
-      toast.error(`ตรวจสอบรายการชำระเงินไม่สำเร็จ: ${paymentCheckError.message}`);
-      return;
-    }
-    if ((count ?? 0) > 0) {
-      toast.error("ลบบิลนี้ไม่ได้ เพราะมีรายการชำระเงินผูกอยู่");
-      return;
-    }
-
-    const { error } = await supabase.from("bills").delete().eq("id", b.id);
+  async function deleteBill() {
+    if (!billToDelete || deletingBill) return;
+    setDeletingBill(true);
+    const { error } = await supabase.rpc("soft_delete_bill", { _bill_id: billToDelete.id });
+    setDeletingBill(false);
     if (error) {
       toast.error(`ลบบิลไม่สำเร็จ: ${error.message}`);
       return;
     }
-    toast.success("ลบบิลเรียบร้อยแล้ว");
+    toast.success("ลบบิลเรียบร้อยแล้ว โดยเก็บประวัติการชำระเงินไว้");
+    setBillToDelete(null);
     qc.invalidateQueries({ queryKey: ["bills"] });
   }
 
@@ -241,7 +225,7 @@ ${b.other_fee ? row(`ค่าอื่นๆ${b.other_note ? ` (${b.other_note}
                     <Button variant="ghost" size="sm" onClick={() => printInvoice(b, settings ?? undefined)} title="พิมพ์ใบแจ้งหนี้ใหม่ด้วยข้อมูลช่องทางชำระเงินปัจจุบัน">
                       <Printer /> ใบแจ้งหนี้
                     </Button>
-                    {b.status !== "paid" && (
+                    {(
                       <Button
                         variant="ghost"
                         size="sm"
@@ -282,6 +266,29 @@ ${b.other_fee ? row(`ค่าอื่นๆ${b.other_note ? ` (${b.other_note}
             <Field label="มิเตอร์ไฟ ครั้งนี้" name="electric_curr" type="number" step="any" required />
             <Button type="submit" className="col-span-2">สร้างบิล</Button>
           </form>
+        </DialogContent>
+      </Dialog>
+
+ 
+      <Dialog open={!!billToDelete} onOpenChange={(value) => { if (!value && !deletingBill) setBillToDelete(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>ยืนยันการลบบิล</DialogTitle></DialogHeader>
+          {billToDelete && (
+            <div className="space-y-3 text-sm">
+              <p>คุณต้องการลบบิลรายการนี้ใช่หรือไม่?</p>
+              <div className="rounded-lg border bg-muted/40 p-3">
+                <p><span className="text-muted-foreground">ห้อง:</span> <strong>{billToDelete.rooms?.room_number ?? "-"}</strong></p>
+                <p><span className="text-muted-foreground">ประจำเดือน:</span> <strong>{new Date(billToDelete.bill_month).toLocaleDateString("th-TH", { month: "long", year: "numeric" })}</strong></p>
+                <p><span className="text-muted-foreground">ยอดบิล:</span> <strong>{baht(billToDelete.total)}</strong></p>
+                <p><span className="text-muted-foreground">สถานะ:</span> <strong>{billToDelete.status === "paid" ? "ชำระแล้ว" : billToDelete.status === "cancelled" ? "ยกเลิก" : "ค้างชำระ"}</strong></p>
+              </div>
+              <p className="text-muted-foreground">ระบบจะซ่อนบิลออกจากการใช้งาน แต่เก็บประวัติการชำระเงินไว้ ไม่ลบรายการชำระเงินตามไปด้วย</p>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" disabled={deletingBill} onClick={() => setBillToDelete(null)}>ยกเลิก</Button>
+                <Button type="button" variant="destructive" disabled={deletingBill} onClick={deleteBill}>{deletingBill ? "กำลังลบ..." : "ยืนยันลบบิล"}</Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
