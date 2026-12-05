@@ -134,26 +134,28 @@ function BillsPage() {
   async function deleteBill() {
     if (!billToDelete || deletingBill) return;
     setDeletingBill(true);
+    const { data: payments, error: paymentReadError } = await supabase
+      .from("payments").select("slip_path").eq("bill_id", billToDelete.id);
+    if (paymentReadError) {
+      setDeletingBill(false);
+      toast.error(`อ่านประวัติการชำระเงินไม่สำเร็จ: ${paymentReadError.message}`);
+      return;
+    }
+    const slipPaths = (payments ?? []).map((p) => p.slip_path).filter((p): p is string => Boolean(p));
     const { error } = await supabase.rpc("soft_delete_bill", { _bill_id: billToDelete.id });
     if (error) {
       setDeletingBill(false);
       toast.error(`ลบบิลไม่สำเร็จ: ${error.message}`);
       return;
     }
-    const { data: payments, error: paymentReadError } = await supabase.from("payments").select("slip_path").eq("bill_id", billToDelete.id);
-    if (paymentReadError) {
-      toast.warning("ลบบิลและประวัติแล้ว แต่ตรวจสอบไฟล์สลิปไม่สำเร็จ กรุณาตรวจ Storage");
-    } else {
-      const slipPaths = (payments ?? []).map((p) => p.slip_path).filter((p): p is string => Boolean(p));
-      if (slipPaths.length) {
-        const { error: storageError } = await supabase.storage.from("slips").remove(slipPaths);
-        if (storageError) toast.warning(`ลบบิลและประวัติแล้ว แต่ลบไฟล์สลิปไม่สำเร็จ: ${storageError.message}`);
-        else toast.success("ลบบิล ประวัติการชำระเงิน และไฟล์สลิปแล้ว");
-      } else toast.success("ลบบิลและประวัติการชำระเงินแล้ว");
-    }
-    setDeletingBill(false);
     setBillToDelete(null);
     qc.invalidateQueries({ queryKey: ["bills"] });
+    if (slipPaths.length) {
+      const { error: storageError } = await supabase.storage.from("slips").remove(slipPaths);
+      if (storageError) toast.warning(`ลบบิลและประวัติแล้ว แต่ลบไฟล์สลิปไม่สำเร็จ: ${storageError.message}`);
+      else toast.success("ลบบิล ประวัติการชำระเงิน และไฟล์สลิปแล้ว");
+    } else toast.success("ลบบิลและประวัติการชำระเงินแล้ว");
+    setDeletingBill(false);
   }
 
   async function togglePaid(b: (typeof bills)[number]) {
