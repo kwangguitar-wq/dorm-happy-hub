@@ -62,7 +62,7 @@ export const rentalsQuery = (type?: "daily" | "monthly") =>
   queryOptions({
     queryKey: ["rentals", type ?? "all"],
     queryFn: async () => {
-      let q = supabase.from("rentals").select("*, rooms(room_number)").order("check_in", { ascending: false });
+      let q = supabase.from("rentals").select("*, rooms(room_number, status)").order("check_in", { ascending: false });
       if (type) q = q.eq("rental_type", type);
       const { data, error } = await q;
       if (error) throw error;
