@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Check, Image, ScanLine, X } from "lucide-react";
+import { Check, Image, ScanLine, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/AppShell";
@@ -11,6 +11,7 @@ import { baht, thDate } from "@/lib/dorm";
 import { units } from "@/lib/billing";
 import { readSlipWithAIFn } from "@/lib/slip-reader.functions";
 import { notifyLine } from "@/lib/line-notifications";
+import { meQuery } from "@/lib/dorm";
 
 export const Route = createFileRoute("/_authenticated/payments")({
   head: () => ({ meta: [
@@ -41,6 +42,8 @@ type AiRead = {
 
 function PaymentsPage() {
   const qc = useQueryClient();
+  const { data: me } = useQuery(meQuery);
+  const canDelete = me?.role === "owner" || me?.role === "staff";
   const [ai, setAi] = useState<Record<string, AiRead>>({});
   const { data: list = [] } = useQuery({
     queryKey: ["payments"],
@@ -69,6 +72,40 @@ function PaymentsPage() {
     const { data, error } = await supabase.storage.from("slips").createSignedUrl(path, 300);
     if (error) { toast.error(error.message); return; }
     window.open(data.signedUrl, "_blank");
+  }
+
+  async function deletePayment(p: (typeof list)[number]) {
+    const confirmed = window.confirm(
+      `ยืนยันลบรายการชำระเงินห้อง ${p.bills?.rooms?.room_number ?? "-"} จำนวน ${baht(p.amount)}?\\n\\nระบบจะลบรายการนี้และไฟล์สลิปที่เกี่ยวข้อง โดยไม่ลบข้อมูลห้อง ผู้เช่า หรือบิล`,
+    );
+    if (!confirmed) return;
+
+    const { error } = await supabase.from("payments").delete().eq("id", p.id);
+    if (error) { toast.error(`ลบรายการไม่สำเร็จ: ${error.message}`); return; }
+
+    let slipWarning = "";
+    if (p.slip_path) {
+      const { error: storageError } = await supabase.storage.from("slips").remove([p.slip_path]);
+      if (storageError) slipWarning = ` ลบรายการแล้ว แต่ลบไฟล์สลิปไม่สำเร็จ: ${storageError.message}`;
+    }
+
+    if (p.status === "approved") {
+      const { data: remaining, error: remainingError } = await supabase
+        .from("payments").select("id").eq("bill_id", p.bill_id).eq("status", "approved").limit(1);
+      if (!remainingError && (remaining ?? []).length === 0) {
+        const { error: billError } = await supabase.from("bills")
+          .update({ status: "unpaid", paid_at: null }).eq("id", p.bill_id);
+        if (billError) slipWarning += ` แต่ปรับสถานะบิลกลับเป็นค้างชำระไม่สำเร็จ: ${billError.message}`;
+      }
+    }
+
+    toast.success(`ลบรายการชำระเงินแล้ว${slipWarning}`);
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["payments"] }),
+      qc.invalidateQueries({ queryKey: ["bills"] }),
+      qc.invalidateQueries({ queryKey: ["dashboard"] }),
+      qc.invalidateQueries({ queryKey: ["reports"] }),
+    ]);
   }
 
   async function review(p: (typeof list)[number], ok: boolean) {
@@ -146,6 +183,11 @@ function PaymentsPage() {
               <Badge variant={payStatus[p.status]?.v}>{payStatus[p.status]?.label}</Badge>
               {p.slip_path && <Button size="sm" variant="outline" onClick={() => viewSlip(p.slip_path!)}><Image /> สลิป</Button>}
               {p.slip_path && <Button size="sm" variant="outline" onClick={() => readAi(p)}><ScanLine /> อ่านสลิป (AI)</Button>}
+              {canDelete && (
+                <Button size="sm" variant="destructive" onClick={() => deletePayment(p)}>
+                  <Trash2 /> ลบรายการ
+                </Button>
+              )}}
               {p.status === "pending" && (
                 <>
                   <Button size="sm" onClick={() => review(p, true)}><Check /> ยืนยัน</Button>
