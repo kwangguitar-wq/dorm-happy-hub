@@ -7,11 +7,10 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { baht, thDate } from "@/lib/dorm";
+import { baht, thDate, meQuery } from "@/lib/dorm";
 import { units } from "@/lib/billing";
 import { readSlipWithAIFn } from "@/lib/slip-reader.functions";
 import { notifyLine } from "@/lib/line-notifications";
-import { meQuery } from "@/lib/dorm";
 
 export const Route = createFileRoute("/_authenticated/payments")({
   head: () => ({ meta: [
